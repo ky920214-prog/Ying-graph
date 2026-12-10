@@ -1,0 +1,61 @@
+name: 打包 Windows 與 Mac 版
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-14
+            name: Mac-AppleSilicon
+          - os: macos-13
+            name: Mac-Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+      - name: 測試
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests/test_core.py
+      - name: 打包
+        run: |
+          python make_icons.py
+          pyinstaller -y YingGraph.spec
+      - name: 自我檢查（打包後）
+        if: runner.os == 'Windows'
+        run: dist\YingGraph\YingGraph.exe --selftest selftest.xlsx
+      - name: 壓縮 Windows 版
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/YingGraph -DestinationPath YingGraph-${{ matrix.name }}.zip
+      - name: 製作 DMG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir dmg && cp -R dist/YingGraph.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname YingGraph -srcfolder dmg -ov -format UDZO YingGraph-${{ matrix.name }}.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YingGraph-${{ matrix.name }}
+          path: |
+            YingGraph-*.zip
+            YingGraph-*.dmg
+      - name: 發佈到 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            YingGraph-*.zip
+            YingGraph-*.dmg
